@@ -1,0 +1,332 @@
+---
+title: "Area propuesta para MPA en Hualpén"
+author: "Jorge Cornejo-Donoso"
+date: last-modified
+date-format: "MMMM DD, YYYY"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    lof: true
+    lot: true
+  pdf: 
+    toc: true
+    toc-depth: 3
+    lof: true
+    lot: true
+    geometry: "left=3cm,right=3cm,top=2cm,bottom=2cm"
+execute:
+  cache: TRUE
+  cache.lazy: FALSE
+knitr:
+   opts_chunk: 
+     dev: "ragg_png"
+     echo: FALSE
+     warning: FALSE
+     message: FALSE
+     cache: FALSE
+     cache.lazy: FALSE
+     fig.align: "center"
+     fig.with: 8
+     fig.height: 4
+     fig.pos: "H"
+#bibliography: referencias.bib
+editor: 
+  markdown: 
+    wrap: 80
+---
+
+```{r libraries, message=FALSE, warning=FALSE, echo=F}
+#rm(list=ls())
+require(tidyr)
+require(dplyr)
+require(lubridate)
+require(sf)
+library(ggplot2)
+library(fishwatchr)
+library(sysfonts)
+library(scales)
+
+options(scipen=999, digits = 6)
+
+
+```
+
+```{r echo=FALSE, results='hide'}
+gfwT <- theme_gfw() +
+    theme(axis.title = element_text(size = 10),
+          axis.title.x = element_text(margin = margin(t = 0.5, r = 0, b = 0, l = 0, unit = "cm")), 
+          axis.text = element_text(size = 12),
+          axis.text.x = element_text(size = 12, hjust = 1),
+          axis.text.y = element_text(size = 12),  # Keep readable tick labels
+          axis.ticks.y = element_line(color = "white"), # Ensure tick marks are visible
+          strip.text = element_text(size = 10, face="bold"),  # Reduce facet title size
+          legend.position = "right",  # Move legend to the right
+          legend.key.width = unit(.5, "cm"),
+          legend.key.height = unit(1.5, "cm")
+    )
+    
+
+theme_set(gfwT)
+
+Sys.setlocale("LC_TIME", "es_ES.UTF-8")  
+
+# Recomendado para evitar sorpresas:
+options(quarto.contrib = NULL)  # opcional
+```
+
+
+Leer el poligo para hacer el mapa del MPA y la costa de Chile.
+
+```{r}
+bounding <- transform_box(xlim = c(-73.5,-73.1),
+            ylim = c(-36.92, -36.65),
+            output_crs = "EPSG:4326")
+
+mpa <- st_read("../data/AMCPMU_Hualpen_propuesta_092022.kml")
+mpa <- st_transform(mpa, crs = 4326)
+
+## MPAs
+
+
+base_map <- gfw_map(theme = 'dark', res = 10, eezs=T) +
+  geom_sf(data=mpa, color=gfw_palette("purple")[2], 
+               fill=gfw_palette("purple")[2], alpha=0) +
+  coord_sf(xlim = c(bounding$box_out[['xmin']], bounding$box_out[['xmax']]),
+           ylim = c(bounding$box_out[['ymin']], bounding$box_out[['ymax']]),
+           crs = bounding$out_crs) 
+
+base_map +
+  geom_sf(data = mpa, aes(fill = "Clipperton EEZ"), color = gfw_palette("primary")[2], alpha = .1, show.legend = TRUE) +
+  coord_sf(
+    xlim = c(bounding$box_out[["xmin"]], bounding$box_out[["xmax"]]),
+    ylim = c(bounding$box_out[["ymin"]], bounding$box_out[["ymax"]]),
+    crs = bounding$out_crs
+  ) 
+```
+
+```{r}
+pesca2020 <- read.csv(file="~/Downloads/2020_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv")
+pesca2021 <- read.csv(file="~/Downloads/2021_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv")
+pesca2022 <- read.csv(file="~/Downloads/2022_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv")
+pesca2023 <- read.csv(file="~/Downloads/2023_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv")
+pesca2024 <- read.csv(file="~/Downloads/2024_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv")
+pesca2025 <- read.csv(file="~/Downloads/2025_vessels/layer-activity-data-0/public-chile-fishing-effort-v20211126.csv") 
+
+pesca <- rbind(pesca2020, pesca2021, pesca2022, pesca2023, pesca2024, pesca2025) %>% 
+  mutate(Time.Range = as.Date(paste0(Time.Range, "-01")))
+
+pescaComb <- pesca %>% 
+  mutate(
+    categoria = case_when(
+      grepl("ART|Art", Vessel.Name, ignore.case = TRUE) ~ "Artesanal",
+      grepl("LB|L/B|Lancha", Vessel.Name, ignore.case = TRUE) ~ "Lancha bacaladera",
+      grepl("IND|Industrial", Vessel.Name, ignore.case = TRUE) ~ "Industrial",
+      TRUE ~ "Otro"
+    )
+  ) %>% 
+  group_by(categoria, Time.Range) %>% 
+  summarise(fh = sum(Apparent.Fishing.Hours))
+```
+
+
+```{r}
+ggplot(pescaComb, aes(x = Time.Range, y = fh, fill = categoria)) +
+  geom_col(position = position_dodge(width = 0.8)) +
+  scale_fill_manual(
+    values = c(
+      "Artesanal"           = gfw_palette("chart")[2],   # verde
+      "Lancha bacaladera"   = gfw_palette("chart")[4],   # naranjo
+      "Industrial"          = gfw_palette("chart")[6],   # morado
+      "Otro"               = gfw_palette("chart")[8]    # gris
+    )) +
+  scale_x_date(
+    date_breaks = "4 months",   # cada 4 meses
+    date_labels = "%b-%Y"       # formato abreviado mes-año (ej: Ene-2024)
+  ) +
+  labs(
+    x = "Mes",
+    y = "Horas de pesca aparente",
+    fill = "Categoría",
+    title = ""
+  ) +
+  theme(
+    gfwT,
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),  # texto eje X más chico
+    axis.text.y = element_text(size = 8),                         # texto eje Y más chico
+    legend.key.size = unit(0.4, "cm"),                            # tamaño general del cuadrado
+    legend.key.width = unit(0.5, "cm"),                           # ancho cuadrado
+    legend.key.height = unit(0.5, "cm"),                          # alto cuadrado
+    legend.text = element_text(size = 8),                         # texto leyenda más chico
+    legend.title = element_text(size = 9)                         # título leyenda más chico
+  )
+
+```
+
+
+Como grafico de lineas
+
+```{r}
+
+ggplot(pescaComb, aes(x = Time.Range, y = fh, color = categoria, group = categoria)) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = .9) +
+  scale_color_manual(
+    values = c(
+      "Artesanal"          = gfw_palette("chart")[2],
+      "Lancha bacaladera"  = gfw_palette("chart")[4],
+      "Industrial"         = gfw_palette("chart")[6],
+      "Otro"               = gfw_palette("chart")[8]
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "4 months",   # cada 4 meses
+    date_labels = "%b-%Y"       # formato abreviado mes-año (ej: Ene-2024)
+  ) +
+  labs(
+    x = "Mes",
+    y = "Horas de pesca aparente",
+    color = "Categoría",
+    title = ""
+  ) +
+  theme(
+    gfwT,
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8),
+    legend.key.size = unit(0.4, "cm"),
+    legend.key.width = unit(0.5, "cm"),
+    legend.key.height = unit(0.5, "cm"),
+    legend.text = element_text(size = 8),
+    legend.title = element_text(size = 9)
+  )
+```
+
+ahora en numero de embarcaciones
+
+
+```{r}
+pescaN <- pesca %>% 
+  mutate(
+    categoria = case_when(
+      grepl("ART|Art", Vessel.Name, ignore.case = TRUE) ~ "Artesanal",
+      grepl("LB|L/B|Lancha", Vessel.Name, ignore.case = TRUE) ~ "Lancha bacaladera",
+      grepl("IND|Industrial", Vessel.Name, ignore.case = TRUE) ~ "Industrial",
+      TRUE ~ "Otro"
+    )
+  ) %>% 
+  group_by(categoria, Vessel.Name, Time.Range) %>% 
+  summarise(fh = n()) %>% 
+  group_by(categoria, Time.Range) %>% 
+  summarise(n = n())
+```
+
+
+
+```{r}
+ggplot(pescaN, aes(x = Time.Range, y = n, color = categoria, group = categoria)) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = .9) +
+  scale_color_manual(
+    values = c(
+      "Artesanal"          = gfw_palette("chart")[2],
+      "Lancha bacaladera"  = gfw_palette("chart")[4],
+      "Industrial"         = gfw_palette("chart")[6],
+      "Otro"               = gfw_palette("chart")[8]
+    )
+  ) +
+  scale_x_date(
+    date_breaks = "4 months",   # cada 4 meses
+    date_labels = "%b-%Y"       # formato abreviado mes-año (ej: Ene-2024)
+  ) +
+  labs(
+    x = "Mes",
+    y = "N° embarcaciones",
+    color = "Categoría",
+    title = ""
+  ) +
+  theme(
+    gfwT,
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8),
+    legend.key.size = unit(0.4, "cm"),
+    legend.key.width = unit(0.5, "cm"),
+    legend.key.height = unit(0.5, "cm"),
+    legend.text = element_text(size = 8),
+    legend.title = element_text(size = 9)
+  )
+```
+
+
+Esfuerzo y numero de artesanales
+
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(scales)
+
+## 0) Asegura que Time.Range sea Date
+to_date <- function(x) {
+  if (inherits(x, "Date")) return(x)
+  x <- as.character(x)
+  if (all(grepl("^\\d{4}-\\d{2}$", x))) as.Date(paste0(x, "-01")) else as.Date(x)
+}
+
+## 1) Agregar fh por categoria y mes (desde pescaComb)
+fh_cat <- pescaComb %>%
+  group_by(categoria, Time.Range) %>%
+  summarise(fh = sum(fh, na.rm = TRUE), .groups = "drop") %>%
+  mutate(Time.Range = to_date(Time.Range))
+
+## 2) Agregar n embarcaciones por categoria y mes (desde pescaN)
+n_cat <- pescaN %>%
+  group_by(categoria, Time.Range) %>%
+  summarise(n = sum(n, na.rm = TRUE), .groups = "drop") %>%   # por si ya estaba agregado
+  mutate(Time.Range = to_date(Time.Range))
+
+## 3) Unir ambas series
+plotdf <- fh_cat %>%
+  full_join(n_cat, by = c("categoria", "Time.Range")) %>%
+  arrange(categoria, Time.Range)
+
+## 4) Factor de escala GLOBAL (robusto): alinea n al eje de fh
+k <- (quantile(plotdf$fh, 0.95, na.rm = TRUE) /
+      quantile(plotdf$n,  0.95, na.rm = TRUE))
+
+## 5) Formato largo para graficar dos líneas y una sola leyenda
+plot_long <- bind_rows(
+  plotdf %>% transmute(categoria, Time.Range, serie = "Horas de pesca aparente", valor = fh),
+  plotdf %>% transmute(categoria, Time.Range, serie = "N° embarcaciones",       valor = n * k)
+)
+
+## 6) Facet por categoría, con eje secundario a la derecha
+ggplot(plot_long, aes(x = Time.Range, y = valor, color = serie, linetype = serie)) +
+  geom_line(linewidth = 0.6, na.rm = TRUE) +
+  geom_point(aes(shape = serie), size = .6, na.rm = TRUE) +
+  scale_color_manual(
+    name = NULL,
+    values = c(
+      "Horas de pesca aparente" = gfw_palette("chart")[2],
+      "N° embarcaciones"        = gfw_palette("chart")[6]
+    )
+  ) +
+  scale_linetype_manual(name = NULL, values = c("solid", "solid")) +
+  scale_shape_manual(name = NULL, values = c(16, 16)) +
+  scale_x_date(date_breaks = "12 months", date_labels = "%b-%Y") +
+  scale_y_continuous(
+    name = "Horas de pesca aparente",
+    sec.axis = sec_axis(~ . / k, name = "N° embarcaciones")
+  ) +
+  labs(x = "Mes", title = "") +
+  facet_wrap(~ categoria, scales = "free_y") +
+  theme(
+    gfwT,
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 8),
+    axis.text.y = element_text(size = 8),
+    legend.key.size = unit(0.4, "cm"),
+    legend.text = element_text(size = 8),
+    legend.title = element_text(size = 9)
+  )
+```
+
